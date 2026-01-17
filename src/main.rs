@@ -1,10 +1,13 @@
-use std::{env, fs, io::Error, path::{Path, PathBuf}};
+use std::{env, fs, io::{Error, Write}, path::{Path, PathBuf}};
 use serde::{Serialize, Deserialize};
 use directories::ProjectDirs;
 use whoami;
 
 const SKIPPED_ARG_COUNT: usize = 1;
 static APP_NAME: &str = "project-structure-cli";
+static CONFIG: &str = "config";
+static META: &str = "metadata";
+static LIST: &str = "project_list.txt";
 
 // enum Command {
 //     CreateStructure {
@@ -36,7 +39,7 @@ fn main() {
                 let command_arg2 = validate_command_arg(args_iter.next(), "No structure given").unwrap();
                 create_structure(command_arg1, command_arg2);
             },
-            "ls" => println!("Listing projects..."),
+            "ls" => list_projects(),
             "new" => {
                 let command_arg = validate_command_arg(args_iter.next(), "No project name provided").unwrap();
                 create_project(&command_arg);
@@ -64,7 +67,9 @@ fn create_structure(name: String, structure: String) {
 
     let root_project = parse_structure_str(name, structure);
 
-    store_project_structure(&root_project);   
+    store_project_structure(&root_project);
+
+    println!("Project {} configured!", root_project.name);
 }
 
 fn parse_structure_str(structure_name: String, structure_str: String) -> Folder {
@@ -101,17 +106,18 @@ fn parse_structure_str(structure_name: String, structure_str: String) -> Folder 
             files_str[last] = files_str[last].trim_end_matches("}");
             
             for file in &files_str {
-            let file_split = file.split('.').collect::<Vec<&str>>();
-            let [file_name, extension] = file_split.as_slice() else {
-                panic!("File name or extension missing");
-            };
+                let file_split = file.split('.').collect::<Vec<&str>>();
+                let [file_name, extension] = file_split.as_slice() else {
+                    panic!("File name or extension missing");
+                };
 
-            let file_temp: File = File {
-                name: file_name.to_string(),
-                extension: extension.to_string(),
-            };
-            folder_temp.files.push(file_temp);
-        }
+                let file_temp: File = File {
+                    name: file_name.to_string(),
+                    extension: extension.to_string(),
+                };
+                folder_temp.files.push(file_temp);
+            }
+
         } else {
             folder_temp.name = folder.to_string();
         }
@@ -127,34 +133,65 @@ fn store_project_structure(project: &Folder) {
     if let Some(proj_dirs) = ProjectDirs::from("com", whoami::username().as_str(),  APP_NAME) {
         
         let config_dir = proj_dirs.config_dir();
-        fs::create_dir_all(config_dir).unwrap();
+        let config_folder_path = PathBuf::from(config_dir).join(CONFIG);
+        fs::create_dir_all(&config_folder_path).unwrap();
 
-        let config_path = config_dir.join(format!("{}.json", project.name));
-        fs::write(config_path, serialized).expect("Unable to write file");
+        let config_file_path = config_folder_path.join(format!("{}.json", project.name));
+        fs::write(config_file_path, serialized).expect("Unable to write file");
+
+        let meta_folder_path = check_metadata_dir_exists(&proj_dirs);
+
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .append(true)
+            .create(true)
+            .open(meta_folder_path.join(LIST))
+            .unwrap();
+
+        writeln!(file, "{}", project.name).unwrap();
+
     } else {
         println!("Could not create project directories configuration file.");
     }
 }
 
+// list projects -- ls
+
+fn list_projects() {
+
+    if let Some(proj_dirs) = ProjectDirs::from("com", whoami::username().as_str(),  APP_NAME) {
+
+        let meta_list_path = check_metadata_dir_exists(&proj_dirs).join(LIST);
+
+        let project_list_str = fs::read_to_string(meta_list_path).expect("Unable to read file");
+        let project_list: Vec<&str> = project_list_str.lines().collect();
+        
+        for project in project_list {
+            println!("{}", project);
+        }
+    } 
+}
+
 // write the folder structure to disk -- new
 
 fn create_project(name: &str) {
-    println!("Creating new project...");
-    println!("Created project structure for {}", name);
+    println!("Creating {}...", name);
     fetch_structure(name);
 }
 
 fn fetch_structure(structure_name: &str) {
     if let Some(proj_dirs) = ProjectDirs::from("com", whoami::username().as_str(),  APP_NAME) {
         
-        let config_dir = proj_dirs.config_dir();
-        fs::create_dir_all(config_dir).unwrap();
+        let config_dir = proj_dirs.config_dir().join(CONFIG);
+        fs::create_dir_all(&config_dir).unwrap();
 
         let config_path = config_dir.join(format!("{}.json", structure_name));
         let structure_path: String = fs::read_to_string(config_path).expect("Unable to read file");
 
         let deserialized_structure = deserialize_structure(&structure_path);
         write_structure_to_disk(&deserialized_structure);
+
+        println!("Project {} created successfully!", structure_name);
 
     } else {
         println!("Could not create project directories configuration file.");
@@ -167,7 +204,6 @@ fn deserialize_structure(structure_str: &str) -> Folder {
 }
 
 fn write_structure_to_disk(structure: &Folder) {
-    println!("Writing structure to disk...");
 
     let root_path = PathBuf::from(String::from(""));
 
@@ -192,4 +228,18 @@ fn write_operation(folder: &Folder, mut path: PathBuf) {
         write_operation(subfolder, path.clone());
     }
 
+}
+
+// helpers
+
+fn check_metadata_dir_exists(project_dirs: &ProjectDirs) -> PathBuf {
+    let config_dir = project_dirs.config_dir();
+
+    let meta_folder_path = PathBuf::from(config_dir).join(META);
+
+    if !meta_folder_path.exists() {
+        fs::create_dir_all(&meta_folder_path).unwrap();
+    }
+
+    meta_folder_path
 }
