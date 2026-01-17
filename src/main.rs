@@ -57,7 +57,7 @@ fn validate_command_arg(arg: Option<String>, err_msg: &str) -> Result<String, Er
     }
 }
 
-// create structure and store in config file
+// create structure and store in config file -- cs
 
 fn create_structure(name: String, structure: String) {
     println!("Creating project...");
@@ -136,7 +136,7 @@ fn store_project_structure(project: &Folder) {
     }
 }
 
-// write the folder structure to disk
+// write the folder structure to disk -- new
 
 fn create_project(name: &str) {
     println!("Creating new project...");
